@@ -78,8 +78,12 @@ functions/_lib/prefeitura-proxy.js (Pages Function / dev server) ─┘ (só API
    recuperação de senha: perder a senha do único admin ativo = dados perdidos.
 3. **Duas abas**: cada aba tem sua cópia em memória do repo. `local-api.js`
    revalida o usuário no IndexedDB em toda requisição (`validarSessaoAtual`) e
-   dispara `BroadcastChannel('sindicrm')` em mutações; a UI recarrega boot e
-   checa sessão com debounce, mas não sobrescreve diálogo aberto.
+   dispara `BroadcastChannel('sindicrm')` em mutações com `source: TAB_ID`; a UI
+   ignora mensagens da própria aba (`aceitaBroadcast`) e recarrega boot/sessão
+   com debounce, sem sobrescrever diálogo aberto. O stream de progresso da
+   Prefeitura NÃO dispara broadcast no início: só depois de aplicar de fato
+   (`notificarOutrasAbas`), senão a própria tela se re-renderiza e apaga o
+   progresso (bug real já corrigido).
 4. **Teste de service worker**: `tests/ui.test.js` exige que todo `.js` de
    `public/js`, CSS, temas, manifest e ícones estejam na lista `ASSETS` do
    `sw.js`. Ao adicionar asset, atualize `ASSETS` e `CACHE_VERSION`.
@@ -96,6 +100,11 @@ functions/_lib/prefeitura-proxy.js (Pages Function / dev server) ─┘ (só API
    navegação 404); usar `baixarRota()` com o transporte local.
 10. **Proxy no dev**: `scripts/serve.mjs` usa a mesma função de
     `functions/_lib/prefeitura-proxy.js`; não duplicar whitelist em outro lugar.
+    O portal da Prefeitura é lento (o endpoint de servidores já levou ~29 s e a
+    folha tem ~17 MB): mantenha timeouts do cliente (150 s) acima do proxy
+    (120 s); não voltar para 30 s. O preview do dryRun fica em memória por
+    10 min (`previewCache` no `local-api.js`) para "Aplicar" não baixar tudo de
+    novo; limpar em logout/restore e nunca cachear em edge.
 11. **PII em testes/backups**: nunca logar valores sensíveis na auditoria (só
     nomes de campos); backups devem ser testados para não conter CPF em claro.
 

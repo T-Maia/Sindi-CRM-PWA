@@ -75,7 +75,7 @@ npm run test:coverage
 node --check public/js/*.js public/sw.js functions/_lib/prefeitura-proxy.js 'functions/api/prefeitura/[[path]].js' scripts/*.mjs
 ```
 
-- **Sincronização falha**: testar `/api/prefeitura/secretariasEmUso` no domínio; erros 502/504 indicam portal fora do ar/timeout; o app mostra avisos por etapa e mantém os dados locais intactos.
+- **Sincronização falha/lenta**: testar `/api/prefeitura/secretariasEmUso` no domínio; o portal é lento (servidores ~3 MB pode levar ~30 s; folha ~17 MB ~20 s), por isso o cliente espera até 150 s e o proxy 120 s por requisição. "Verificar novidades" baixa o bundle uma vez e "Aplicar" reutiliza o preview em memória por 10 min; se o portal cair, erros 502/504 aparecem por etapa e os dados locais ficam intactos — use `.xlsx`/`.csv` como contingência.
 - **Importação `.xlsx` rejeitada**: usar Chrome/Edge atualizados (`DecompressionStream('deflate-raw')`); como alternativa salvar `.csv`.
 - **Armazenamento**: Configurações → “Fixar dados neste navegador”; verificar quota em DevTools → Application → Storage. Se o navegador não conceder persistência, fazer backups mais frequentes.
 - **Auditoria**: Admin → Auditoria → “Verificar integridade” recalcula a cadeia HMAC; qualquer edição direta no IndexedDB quebra a cadeia.

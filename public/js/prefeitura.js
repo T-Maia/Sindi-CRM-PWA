@@ -15,7 +15,7 @@ const juntaBytes = (chunks, total) => {
 };
 
 export default class Prefeitura {
-  constructor({ fetchImpl, base = '/api/prefeitura', timeoutMs = 30000, maxBytes = 262144000 } = {}) {
+  constructor({ fetchImpl, base = '/api/prefeitura', timeoutMs = 150000, maxBytes = 262144000 } = {}) {
     this.fetchImpl = fetchImpl || ((...a) => globalThis.fetch(...a));
     this.base = String(base || '').replace(/\/+$/, '');
     this.timeoutMs = timeoutMs;
@@ -49,10 +49,18 @@ export default class Prefeitura {
       e.statusCode = 400;
       throw e;
     }
-    const resp = await this.fetchImpl(this.proxiedUrl(rawPath), {
-      method: 'GET',
-      signal: AbortSignal.timeout(this.timeoutMs)
-    });
+    let resp;
+    try {
+      resp = await this.fetchImpl(this.proxiedUrl(rawPath), {
+        method: 'GET',
+        signal: AbortSignal.timeout(this.timeoutMs)
+      });
+    } catch (e) {
+      const timeout = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+      const err = new Error(timeout ? `tempo esgotado após ${Math.round(this.timeoutMs / 1000)}s` : (e.message || 'falha de rede'));
+      err.statusCode = timeout ? 504 : 502;
+      throw err;
+    }
     const reader = resp.body.getReader();
     const chunks = [];
     let total = 0;

@@ -23,7 +23,7 @@ export function validarCaminhoUpstream(rawPath) {
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
 
 // `segments` is the catch-all path after /api/prefeitura/, e.g. ['pessoal','servidor'].
-export async function proxyPrefeitura(request, segments, { fetchImpl = globalThis.fetch, upstream = UPSTREAM, timeoutMs = 30000 } = {}) {
+export async function proxyPrefeitura(request, segments, { fetchImpl = globalThis.fetch, upstream = UPSTREAM, timeoutMs = 120000 } = {}) {
   if (request.method !== 'GET') return json(405, { erro: 'Método não permitido' });
   const arr = Array.isArray(segments) ? segments : String(segments || '').split('/');
   const limpo = arr.filter((s) => s !== '').map((s) => decodeURIComponent(s));
@@ -44,7 +44,8 @@ export async function proxyPrefeitura(request, segments, { fetchImpl = globalThi
     headers.set('Access-Control-Allow-Origin', '*');
     return new Response(resp.body, { status: resp.status, headers });
   } catch (e) {
-    const status = e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? 504 : 502;
-    return json(status, { erro: 'Falha ao conectar à Prefeitura: ' + e.message });
+    const timeout = !!(e && (e.name === 'TimeoutError' || e.name === 'AbortError'));
+    if (timeout) return json(504, { erro: `Tempo esgotado aguardando a Prefeitura após ${Math.round(timeoutMs / 1000)}s` });
+    return json(502, { erro: 'Falha ao conectar à Prefeitura: ' + e.message });
   }
 }

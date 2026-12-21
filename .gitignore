@@ -14,3 +14,6 @@ coverage/
 
 # Dependencies (project is zero-dependency; kept for safety)
 node_modules/
+
+# Wrangler local cache/deploy artifacts
+.wrangler/

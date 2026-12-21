@@ -8,6 +8,24 @@ import { LocalRepo } from './store.js';
 import Prefeitura from './prefeitura.js';
 import { lerXlsx } from './xlsx.js';
 
+export const TAB_ID = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
+  ? globalThis.crypto.randomUUID()
+  : 'tab-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+export function aceitaBroadcast(data, meuId = TAB_ID) {
+  return !!(data && data.tipo === 'dados' && data.source !== meuId);
+}
+
+export function notificarOutrasAbas() {
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      const bc = new BroadcastChannel('sindicrm');
+      bc.postMessage({ tipo: 'dados', source: TAB_ID });
+      bc.close();
+    }
+  } catch {}
+}
+
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
 const ok = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: JSON_HEADERS });
 const erro = (status, obj) => new Response(JSON.stringify(obj), { status, headers: JSON_HEADERS });
@@ -38,6 +56,16 @@ function lerCorpo(opts) {
 
 export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
   const pref = prefeitura || new Prefeitura({ fetchImpl: fetchImpl || ((...a) => globalThis.fetch(...a)) });
+  // Last preview bundle kept briefly in memory so "Aplicar" reuses exactly
+  // what "Verificar novidades" downloaded (the upstream bundle is ~50 MB).
+  const PREVIEW_TTL_MS = 10 * 60 * 1000;
+  let previewCache = null;
+  const chavePreview = (exercicio, mes) => (repo.usuario ? repo.usuario.id : '') + '|' + String(exercicio || '').trim() + '|' + String(mes || '').trim();
+  const previewValido = (exercicio, mes) => !!previewCache && Date.now() - previewCache.at <= PREVIEW_TTL_MS && previewCache.key === chavePreview(exercicio, mes);
+  const guardarPreview = (exercicio, mes, bundle) => {
+    if (bundle && bundle.competencia) previewCache = { key: chavePreview(exercicio, mes), at: Date.now(), bundle };
+  };
+  const limparPreview = () => { previewCache = null; };
 
   const auditar = async (ctx, acao, entidade, entidadeId, entidadeNome, campos = [], contexto = {}, resultado = 'ok') => {
     const u = repo.usuario;
@@ -78,6 +106,7 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
   };
   const hLogout = async (ctx) => {
     await repo.logout();
+    limparPreview();
     return ok({ ok: true });
   };
   const hTrocarSenhaPropria = async (ctx) => {
@@ -91,6 +120,7 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
     const b = ctx.body || {};
     try {
       const r = await repo.importarBackupArquivo(b.backup, { login: b.login, senha: b.senha });
+      limparPreview();
       return ok(resultadoLogin(r.usuario));
     } catch (e) {
       return erro(422, { erros: [e.message] });
@@ -261,6 +291,7 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
   const hImportarPrefeitura = async (ctx) => {
     const b = ctx.body || {};
     const { exercicio, mes, dryRun, progresso } = b;
+    const usarCache = (pedidoDry) => !pedidoDry && previewValido(exercicio, mes);
     if (progresso) {
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
@@ -269,11 +300,20 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
           (async () => {
             try {
               mandar({ etapa: 'inicio', id: 'inicio', mensagem: 'Conectando à API da Prefeitura…' });
-              const bundle = await pref.buscarBundle({ exercicio, mes, aoAndar: (etapa, id, mensagem) => mandar({ etapa, id, mensagem }) });
+              let bundle;
+              if (usarCache(dryRun)) {
+                bundle = previewCache.bundle;
+                mandar({ etapa: 'buscando', id: 'preview', mensagem: 'Usando os dados já verificados desta competência…' });
+                mandar({ etapa: 'feito', id: 'preview', mensagem: 'Preview reutilizado sem baixar tudo de novo' });
+              } else {
+                bundle = await pref.buscarBundle({ exercicio, mes, aoAndar: (etapa, id, mensagem) => mandar({ etapa, id, mensagem }) });
+              }
               if (!bundle.competencia) { mandar({ etapa: 'erro', mensagem: 'Informe exercício e mês válidos' }); return; }
               mandar({ etapa: 'cruzando', id: 'cruza', mensagem: 'Comparando com a base local e montando o preview…' });
               const r = await repo.aplicarSyncBundle(bundle, { dryRun: !!dryRun, usuarioId: repo.usuario.id });
               await auditar(ctx, 'importar_api', 'importacao', '', 'API Transparência', [], { competencia: bundle.competencia, novos: r.R.novos, enriquecidos: r.R.enriquecidos, ocorrencias: r.R.ocorrenciasRegistradas || 0, avisos: (bundle.erros || []).length, dryRun: !!dryRun });
+              if (dryRun) guardarPreview(exercicio, mes, bundle);
+              else { limparPreview(); notificarOutrasAbas(); }
               mandar({ etapa: 'pronto', resultado: { ...r, errosUpstream: bundle.erros, competencia: bundle.competencia } });
             } catch (e) {
               mandar({ etapa: 'erro', mensagem: 'Falha ao sincronizar: ' + e.message });
@@ -283,9 +323,13 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
       });
       return new Response(stream, { status: 200, headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' } });
     }
-    const bundle = await pref.buscarBundle({ exercicio, mes });
+    let bundle;
+    if (usarCache(dryRun)) bundle = previewCache.bundle;
+    else bundle = await pref.buscarBundle({ exercicio, mes });
     if (!bundle.competencia) return erro(422, { erros: bundle.erros.length ? bundle.erros : ['Informe exercício e mês válidos'] });
     const r = await repo.aplicarSyncBundle(bundle, { dryRun: !!dryRun, usuarioId: repo.usuario.id });
+    if (dryRun) guardarPreview(exercicio, mes, bundle);
+    else { limparPreview(); notificarOutrasAbas(); }
     await auditar(ctx, 'importar_api', 'importacao', '', 'API Transparência', [], { competencia: bundle.competencia, novos: r.R.novos, enriquecidos: r.R.enriquecidos, ocorrencias: r.R.ocorrenciasRegistradas || 0, avisos: (bundle.erros || []).length });
     return ok({ ...r, errosUpstream: bundle.erros, competencia: bundle.competencia });
   };
@@ -321,11 +365,13 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
     try {
       if (b.arquivo) {
         const r = await repo.restaurarBackup(String(b.arquivo));
+        limparPreview();
         await auditar(ctx, 'restaurar_backup', 'backup', '', String(b.arquivo), [], { rotulo: r.rotulo || '', salvoEm: r.salvoEm || '' });
         return ok(r);
       }
       if (b.backup) {
         const r = await repo.importarBackupArquivo(b.backup, { login: b.login, senha: b.senha });
+        limparPreview();
         return ok({ ok: true, nome: (r.usuario || {}).nome || '' });
       }
       return erro(422, { erros: ['Informe o arquivo do snapshot ou o backup cifrado com usuário e senha'] });
@@ -467,14 +513,8 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
       const ctx = { repo, method, path, query, body, bruto, params: match.groups || {}, opts };
       try {
         const resp = await handler(ctx);
-        if (method !== 'GET' && resp && resp.ok && !path.startsWith('/api/auth/')) {
-          try {
-            if (typeof BroadcastChannel === 'function') {
-              const bc = new BroadcastChannel('sindicrm');
-              bc.postMessage({ tipo: 'dados' });
-              bc.close();
-            }
-          } catch {}
+        if (method !== 'GET' && resp && resp.ok && !path.startsWith('/api/auth/') && path !== '/api/crm/importar/prefeitura') {
+          notificarOutrasAbas();
         }
         return resp;
       } catch (e) {

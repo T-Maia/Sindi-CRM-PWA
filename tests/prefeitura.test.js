@@ -115,3 +115,67 @@ test('sync da Prefeitura via API local em modo progresso NDJSON e dryRun', async
   assert.equal(repo.metaGet('ultima_sync_competencia'), '10/2026');
   assert.ok(repo.catalogo['cargo|1'] === undefined);
 });
+
+test('BroadcastChannel: mesma aba é ignorada, outra aba aceita, tipo diferente ignorado', async () => {
+  const { aceitaBroadcast, TAB_ID } = await import('../public/js/local-api.js');
+  assert.equal(aceitaBroadcast({ tipo: 'dados', source: TAB_ID }), false);
+  assert.equal(aceitaBroadcast({ tipo: 'dados', source: 'outra-aba' }), true);
+  assert.equal(aceitaBroadcast({ tipo: 'outro', source: 'outra-aba' }), false);
+  assert.equal(aceitaBroadcast(null), false);
+});
+
+test('preview da Prefeitura é reutilizado ao aplicar e só notifica outras abas após aplicar', async () => {
+  const { TAB_ID } = await import('../public/js/local-api.js');
+  const repo = new LocalRepo({ db: createMemoryDb(), iteracoes: 1000 });
+  await repo.init();
+  await repo.setupInicial({ nome: 'Admin', login: 'admin', senha: 'senha-admin-1' });
+  let chamadas = 0;
+  const fake = {
+    async buscarBundle() {
+      chamadas++;
+      return {
+        exercicio: '2026', mes: 10, competencia: '10/2026',
+        linhasPessoais: [{ ServidorNome: 'MARIA DA SILVA', Matricula: '100', QuadroNome: 'Estatutário', LotacaoNome: 'SEMED', CargoNome: 'PROFESSOR', Mes: '10', Ano: '2026' }],
+        servidores: [], cargos: [], lotacoes: [], secretarias: [], anos: [], ferias: [], licencas: [], cessoes: [], erros: []
+      };
+    }
+  };
+  const api = createLocalApi({ repo, prefeitura: fake });
+  const post = (corpo) => api('/api/crm/importar/prefeitura', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const bc = new BroadcastChannel('sindicrm');
+  const msgs = [];
+  bc.onmessage = (ev) => msgs.push(ev.data);
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // dryRun baixa uma vez e NÃO notifica outras abas no meio do stream
+  const dry = await post({ exercicio: '2026', mes: '10', dryRun: true, progresso: true });
+  const txtDry = await dry.text();
+  assert.match(txtDry, /"etapa":"pronto"/);
+  assert.equal(chamadas, 1);
+  await espera(60);
+  assert.equal(msgs.length, 0, 'dryRun não deve disparar BroadcastChannel');
+  // apply reutiliza o bundle do preview (sem nova descarga)
+  const apply = await post({ exercicio: '2026', mes: '10', progresso: true });
+  const txtApply = await apply.text();
+  assert.match(txtApply, /Preview reutilizado/);
+  assert.match(txtApply, /"etapa":"pronto"/);
+  assert.equal(chamadas, 1, 'aplicar deve reutilizar o bundle do preview');
+  assert.equal(repo.filiados.size, 1);
+  await espera(60);
+  assert.ok(msgs.some((m) => m && m.tipo === 'dados' && m.source === TAB_ID), 'apply deve notificar outras abas com source');
+  // nova competência invalida o cache e baixa de novo
+  const outro = await post({ exercicio: '2026', mes: '11', dryRun: true, progresso: true });
+  await outro.text();
+  assert.equal(chamadas, 2);
+  // casa do usuário: source da própria aba é reconhecido (será filtrado no app)
+  assert.ok(msgs.every((m) => m.tipo === 'dados' && m.source === TAB_ID));
+  bc.close();
+});
+
+test('cliente Prefeitura: timeout vira mensagem clara por endpoint', async () => {
+  const fetchTimeout = async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; };
+  const pref = new Prefeitura({ fetchImpl: fetchTimeout, timeoutMs: 150000 });
+  const r = await pref.buscarOcorrenciasServidor('5');
+  assert.equal(r.ferias.length, 0);
+  assert.ok(r.erros[0].includes('tempo esgotado após 150s'));
+});

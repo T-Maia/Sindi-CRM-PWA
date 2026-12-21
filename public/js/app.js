@@ -1,4 +1,4 @@
-import { localFetch } from './local-api.js';
+import { localFetch, aceitaBroadcast } from './local-api.js';
 (function () {
 'use strict';
 // SindiCRM PWA client - local-first UI ported from the V16 interface.
@@ -1517,7 +1517,7 @@ function vPref() {
   const status = el('p', { class: 'muted' },
     S.boot.ultimaSync
       ? `Última sincronização: ${fmtDT(S.boot.ultimaSync)}${S.boot.ultimaSyncCompetencia ? ' · competência ' + S.boot.ultimaSyncCompetencia : ''}` + (S.boot.syncAuto ? ` · atualização automática a cada ${S.boot.syncAuto} min` : '')
-      : 'Este servidor ainda não sincronizou com a API da Prefeitura.');
+      : 'Este navegador ainda não sincronizou com a API da Prefeitura.');
 
   const verificar = async () => {
     const c = normComp(compIn.value);
@@ -2177,7 +2177,7 @@ async function iniciar() {
       const bc = new BroadcastChannel('sindicrm');
       let t = null;
       bc.onmessage = (ev) => {
-        if (!S.autenticado || (ev.data && ev.data.tipo !== 'dados')) return;
+        if (!S.autenticado || !aceitaBroadcast(ev.data)) return;
         clearTimeout(t);
         t = setTimeout(async () => {
           if (document.querySelector('#dlg') && document.querySelector('#dlg').open) return;
