@@ -1,0 +1,16 @@
+# Runtime / local secrets
+.env
+.env.*
+!.env.example
+
+# OS and editor
+.DS_Store
+Thumbs.db
+*.swp
+
+# Coverage and logs
+coverage/
+*.log
+
+# Dependencies (project is zero-dependency; kept for safety)
+node_modules/
