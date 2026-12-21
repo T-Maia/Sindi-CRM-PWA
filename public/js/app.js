@@ -1,12 +1,12 @@
 import { localFetch } from './local-api.js';
 (function () {
 'use strict';
-// SindiCRM v16 client - faithful port of the V13c interface.
+// SindiCRM PWA client - local-first UI ported from the V16 interface.
 //
-// Presentation only: masks, navigation, dialogs and API consumption.
+// Presentation only: masks, navigation, dialogs and local API consumption.
 // Every dynamic node is built with createElement/textContent (no innerHTML);
-// dynamic styles are applied through CSSOM. All business rules live on the
-// server; 422 responses are shown to the user verbatim.
+// dynamic styles are applied through CSSOM. Business rules live in domain.js
+// and store.js; validation/422 responses are shown verbatim.
 
 /* global SindiTemas */
 

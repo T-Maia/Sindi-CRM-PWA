@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Gates (syntax + tests + coverage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Syntax check
+        run: |
+          node --check public/js/app.js public/js/domain.js public/js/crypto.js public/js/idb.js \
+            public/js/store.js public/js/prefeitura.js public/js/xlsx.js public/js/local-api.js \
+            public/sw.js public/temas.js functions/_lib/prefeitura-proxy.js \
+            'functions/api/prefeitura/[[path]].js' scripts/serve.mjs scripts/gen-icons.mjs
+      - name: Tests (full suite must be green)
+        run: npm test
+      - name: Coverage report
+        run: npm run test:coverage
