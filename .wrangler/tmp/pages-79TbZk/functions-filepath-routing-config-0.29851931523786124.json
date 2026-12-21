@@ -1,0 +1,13 @@
+{
+  "routes": [
+    {
+      "routePath": "/api/prefeitura/:path*",
+      "mountPath": "/api/prefeitura",
+      "method": "",
+      "module": [
+        "api/prefeitura/[[path]].js:onRequest"
+      ]
+    }
+  ],
+  "baseURL": "/"
+}

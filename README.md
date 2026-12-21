@@ -1,3 +1,16 @@
+# Deploy direto com Wrangler (funciona já)
+Rode da raiz do projeto (não entre em public), porque o Wrangler procura functions/ no diretório atual e precisa enviá-lo junto:
+
+```
+cd /home/maia/Projetos/SINTRAG/Sindi-CRM-PWA
+npx wrangler login
+npx wrangler pages project create sindi-crm-pwa --production-branch main
+npx wrangler pages deploy public --project-name sindi-crm-pwa
+```
+
+
+
+
 # SindiCRM PWA
 
 Gestão de filiados para sindicatos de servidores públicos — **local-first**: o programa é hospedado de graça no Cloudflare Pages, mas **os dados ficam somente no computador da secretaria**, no IndexedDB do navegador, cifrados e com backup em arquivo.
