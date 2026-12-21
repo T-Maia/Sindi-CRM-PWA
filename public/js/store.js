@@ -38,6 +38,7 @@ export class LocalRepo {
     this.keys = null;
     this.dekBytes = null;
     this.usuario = null;
+    this.sessaoVersao = 0;
     this.carregado = false;
   }
 
@@ -113,6 +114,7 @@ export class LocalRepo {
     this.keys = await deriveKeys(dekBytes);
     this.dekBytes = dekBytes;
     this.usuario = user;
+    this.sessaoVersao = user.versaoSenha;
     await this.#persistUsuario(user);
     this.carregado = true;
     this.meta.admin_criado = '1';
@@ -135,6 +137,7 @@ export class LocalRepo {
     this.dekBytes = dek;
     await this.#carregarDados();
     this.usuario = u;
+    this.sessaoVersao = u.versaoSenha;
     u.ultimoLogin = D.agoraLocal();
     await this.#persistUsuario(u);
     await this.registrarAuditoria({ usuarioId: u.id, usuarioNome: u.nome, acao: 'login', entidade: 'sessao', entidadeId: u.id, entidadeNome: u.nome });
@@ -153,6 +156,7 @@ export class LocalRepo {
     this.keys = null;
     this.dekBytes = null;
     this.usuario = null;
+    this.sessaoVersao = 0;
     this.carregado = false;
     this.filiados = new Map();
     this.atendimentos = new Map();
@@ -162,6 +166,18 @@ export class LocalRepo {
     this.auditoria = [];
     this.snapshots = new Map();
     D.definirDataset({ filiados: [], atendimentos: [], importacoes: [] });
+  }
+
+  // Rechecks the active user against IndexedDB so another tab cannot keep a
+  // session after deactivation or password reset (BroadcastChannel + session).
+  async validarSessaoAtual() {
+    if (!this.usuario || !this.keys) return false;
+    const raw = await this.db.get('usuarios', this.usuario.id);
+    if (!raw || !raw.ativo || (raw.versaoSenha || 1) !== (this.sessaoVersao || 1)) {
+      this.bloquear();
+      return false;
+    }
+    return true;
   }
 
   // -----------------------------------------------------------------------
@@ -916,6 +932,7 @@ export class LocalRepo {
     this.keys = newKeys;
     this.dekBytes = dek;
     this.usuario = this.usuarios.get(u.id) || u;
+    this.sessaoVersao = this.usuario.versaoSenha;
     this.carregado = true;
 
     await this.db.put('meta', 'state', this.meta);

@@ -269,3 +269,22 @@ test('backup via rota pública de restauração e validação de formato', async
   assert.equal(bom.j.nome, 'Secretária');
   assert.equal((await req(api2, '/api/crm/bootstrap')).status, 200);
 });
+
+test('outra aba perde a sessão quando o admin desativa ou redefine a senha do usuário', async () => {
+  const db = createMemoryDb();
+  const repoA = new LocalRepo({ db, iteracoes: ITER });
+  await repoA.init();
+  await repoA.setupInicial({ nome: 'Admin', login: 'admin', senha: 'senha-admin-1' });
+  await repoA.criarUsuario({ nome: 'Colab', login: 'colab', senha: 'senha-colab-1', papel: 'colaborador' });
+  const repoB = new LocalRepo({ db, iteracoes: ITER });
+  await repoB.init();
+  assert.equal((await repoB.autenticar('colab', 'senha-colab-1')).ok, true);
+  const apiA = await apiDe(repoA);
+  const apiB = await apiDe(repoB);
+  assert.equal((await req(apiB, '/api/auth/session')).j.authenticated, true);
+  const colab = repoA.usuarioPorLogin('colab');
+  await req(apiA, '/api/crm/usuarios/' + colab.id + '/senha', { method: 'PUT', corpo: { senha: 'senha-nova-2' } });
+  assert.equal((await req(apiB, '/api/auth/session')).j.authenticated, false);
+  assert.equal((await req(apiB, '/api/crm/filiados')).status, 401);
+  assert.equal(repoB.usuario, null);
+});

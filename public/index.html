@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SindiCRM — gestão de filiados local-first, com dados salvos apenas neste computador.">
+<meta name="theme-color" content="#1c4e80">
+<title>SindiCRM</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<nav id="nav" hidden>
+  <h1>SindiCRM<small>Gestão de filiados</small></h1>
+  <button data-v="painel">Painel</button><button data-v="agenda">Agenda</button><button data-v="filiados">Servidores</button>
+  <button data-v="conferencia">Conferência de folha</button><button data-v="atend">Atendimentos</button>
+  <button data-v="prefeitura">Base da Prefeitura</button><button data-v="backup">Backup e dados</button><span class="sp"></span><button data-v="config" class="cfg">⚙ Configurações</button>
+</nav>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+<dialog id="dlgTL" class="lg-tl"></dialog>
+<dialog id="dlgMot" class="lg-mot"></dialog>
+<dialog id="dlgConf" class="lg-conf"></dialog>
+<div id="toast"></div>
+<script src="/temas.js"></script>
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

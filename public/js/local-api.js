@@ -60,7 +60,10 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
   // Auth
   // ---------------------------------------------------------------------
   const hHealth = () => ok({ ok: true, versao: D.VERSAO, local: true });
-  const hSessao = () => ok(sessao());
+  const hSessao = async () => {
+    if (repo.usuario && repo.keys) await repo.validarSessaoAtual();
+    return ok(sessao());
+  };
   const hSetup = async (ctx) => {
     if (repo.temUsuarios()) return erro(409, { erro: 'O sistema já possui usuários cadastrados' });
     const r = await repo.setupInicial(ctx.body || {});
@@ -455,6 +458,7 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
       if (!match) continue;
       if (papeis !== null) {
         if (!repo.usuario || !repo.keys) return erro(401, { erro: 'Faça login para continuar' });
+        if (!(await repo.validarSessaoAtual())) return erro(401, { erro: 'Faça login para continuar' });
         if (papeis !== AUTH && !papeis.includes(repo.usuario.papel)) {
           await auditar({}, 'acesso_negado', 'rota', path, '', [], {}, 'negado');
           return erro(403, { erro: 'Seu perfil não tem permissão para esta ação' });
@@ -462,7 +466,17 @@ export function createLocalApi({ repo, prefeitura, fetchImpl } = {}) {
       }
       const ctx = { repo, method, path, query, body, bruto, params: match.groups || {}, opts };
       try {
-        return await handler(ctx);
+        const resp = await handler(ctx);
+        if (method !== 'GET' && resp && resp.ok && !path.startsWith('/api/auth/')) {
+          try {
+            if (typeof BroadcastChannel === 'function') {
+              const bc = new BroadcastChannel('sindicrm');
+              bc.postMessage({ tipo: 'dados' });
+              bc.close();
+            }
+          } catch {}
+        }
+        return resp;
       } catch (e) {
         return erro(500, { erro: e.message || 'Erro interno' });
       }
